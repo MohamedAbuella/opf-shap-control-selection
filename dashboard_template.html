@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SHAP selection of OPF control variables – IEEE 30-bus</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{--bg:#eef0f2;--card:#fff;--ink:#14202b;--mut:#5d6b78;--line:#d5dae0;--bad:#b3382c}
+@media(prefers-color-scheme:dark){:root{--bg:#10171d;--card:#18222b;--ink:#e6ebef;--mut:#93a1ad;--line:#2b3946;--bad:#ef7d70}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+header{padding:22px 28px 0;max-width:1200px;margin:auto}h1{font-size:24px;margin:0 0 4px;font-weight:600}.sub{color:var(--mut);margin:0 0 16px;max-width:75ch}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);padding:6px 14px;border-radius:6px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:focus-visible{outline:2px solid #0f7b8a;outline-offset:2px}
+.tabs{border-bottom:1px solid var(--line);display:flex;gap:4px;flex-wrap:wrap}.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:8px 14px}
+.tabs button[aria-pressed=true]{border-bottom-color:#0f7b8a;background:none;color:var(--ink);font-weight:600}
+main{max-width:1200px;margin:auto;padding:18px 28px 40px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px}h2{font-size:16px;margin:0 0 4px}.note{color:var(--mut);font-size:13px;margin:0 0 10px}
+.finding{font-size:19px;line-height:1.4;max-width:72ch;margin:4px 0 18px}.cv{position:relative;height:340px}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}
+.sc{overflow-x:auto}.bad{color:var(--bad);font-weight:600}.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+</style></head><body>
+<header><h1>Which control variables matter most for the OPF? A SHAP view</h1><p class="sub" id="sub"></p>
+<div class="bar"><span>Load level</span><span id="sc"></span></div><div class="tabs" id="tabs"></div></header>
+<main id="main"></main>
+<script>
+const DATA=/*DATA*/null;
+const D=DATA;let si=0,tab='ov',tg='comb',ch=[];
+const $=s=>document.querySelector(s),f=(x,n=1)=>x==null?'–':Number(x).toFixed(n);
+const COL={shap:'#0f7b8a',sens:'#7a5ea8',random:'#c9791b',all:'#6b7a88'};
+const TABS=[['ov','Overview'],['sh','SHAP importance'],['ru','OPF runs'],['cm','SHAP vs sensitivity'],['me','Method']];
+const TGN={comb:'Combined (security + cost)',viol:'Violation index',cost:'Generation cost'};
+function chart(id,cfg){cfg.options=Object.assign({responsive:true,maintainAspectRatio:false},cfg.options||{});ch.push(new Chart($(id),cfg))}
+const lab=r=>r.label;
+function finding(s){const all=s.runs.find(r=>r.kind=='all'),ok=s.runs.filter(r=>r.kind=='shap'&&r.vio==0).sort((a,b)=>a.k-b.k)[0];
+ if(!ok)return `At ${s.load_mw} MW none of the SHAP top-k sets cleared every violation${all.vio?'':' (the full set did)'}.`;
+ const g=kd=>s.runs.find(r=>r.kind==kd&&r.k==ok.k),rn=g('random'),se=g('sens');
+ return `Starting with ${s.start.vio} violations, the ${ok.k} controls with the highest SHAP importance (${ok.vars.slice(0,4).join(', ')}…) cleared all of them at ${f(ok.cost,1)} $/h, ${f((ok.cost/all.cost-1)*100,1)}% vs all ${all.dims} controls. Random-${ok.k} left ${rn.vio} violation(s); sensitivity top-${ok.k} left ${se.vio}.`}
+function costChart(s){chart('#c2',{type:'bar',data:{labels:s.runs.map(lab),datasets:[{data:s.runs.map(r=>r.cost),backgroundColor:s.runs.map(r=>r.vio?'#b3382c':COL[r.kind])}]},options:{plugins:{legend:{display:false}},scales:{y:{title:{display:true,text:'$/h'}},x:{ticks:{maxRotation:60,font:{size:10}}}}}})}
+function mix(t){const a=[43,108,176],b=[217,72,15];return `rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*t)).join(',')})`}
+function render(){ch.forEach(c=>c.destroy());ch=[];const s=D.scenarios[si],m=$('#main');
+ $('#sc').innerHTML=D.scenarios.map((x,i)=>`<button aria-pressed="${i==si}" onclick="si=${i};render()">${x.load_mw} MW (×${x.scale})</button>`).join(' ');
+ $('#tabs').innerHTML=TABS.map(t=>`<button aria-pressed="${t[0]==tab}" onclick="tab='${t[0]}';render()">${t[1]}</button>`).join('');
+ if(tab=='ov'){m.innerHTML=`<p class="finding">${finding(s)}</p><div class="grid"><div class="card"><h2>Load-bus voltage profile</h2><p class="note">Start point vs best run (${s.volt.label}). Dashed: 0.95 / 1.10 pu limits.</p><div class="cv"><canvas id="c1"></canvas></div></div>
+  <div class="card"><h2>Cost by control set</h2><p class="note">Generation cost, $/h. Red = violations remain.</p><div class="cv"><canvas id="c2"></canvas></div></div></div>`;
+  const b=s.volt.buses,l=v=>b.map(_=>v);
+  chart('#c1',{type:'line',data:{labels:b,datasets:[{label:'Start',data:s.volt.start,borderColor:'#b3382c',pointRadius:2},{label:'Best run',data:s.volt.best,borderColor:COL.shap,pointRadius:2},{label:'0.95',data:l(.95),borderColor:'#888',borderDash:[5,4],pointRadius:0},{label:'1.10',data:l(1.1),borderColor:'#888',borderDash:[5,4],pointRadius:0}]},options:{scales:{x:{title:{display:true,text:'Bus'}},y:{title:{display:true,text:'|V| (pu)'}}}}});costChart(s)}
+ if(tab=='sh'){const t=tg=='comb'?'viol':tg,o=s.names.map((n,i)=>i).sort((a,b)=>s.imp[tg][b]-s.imp[tg][a]),bk=Object.keys(s.bees);
+  m.innerHTML=`<div class="bar"><span>Importance target</span>${Object.keys(TGN).map(k=>`<button aria-pressed="${k==tg}" onclick="tg='${k}';render()">${TGN[k]}</button>`).join('')}</div>
+  <div class="grid"><div class="card"><h2>Mean |SHAP| share by control</h2><p class="note">${TGN[tg]}. Surrogate hold-out R²: violation ${s.r2.viol}, cost ${s.r2.cost}.</p><div class="cv" style="height:${60+24*22}px"><canvas id="c1"></canvas></div></div>
+  <div class="card"><h2>SHAP summary – ${t=='viol'?'violation index':'cost'}</h2><p class="note">Top 12 controls by combined importance. Each dot is one sampled operating point: right = pushes the outcome up. Blue = low control value, red = high.</p><div class="cv" style="height:${60+12*28}px"><canvas id="c2"></canvas></div></div></div>`;
+  chart('#c1',{type:'bar',data:{labels:o.map(i=>s.names[i]),datasets:[{data:o.map(i=>s.imp[tg][i]),backgroundColor:o.map((i,r)=>r<8?COL.shap:'#9aa7b3')}]},options:{indexAxis:'y',plugins:{legend:{display:false}},scales:{x:{title:{display:true,text:'% of total |SHAP|'}}}}});
+  const pts=[],cols=[];bk.forEach((n,r)=>s.bees[n].forEach(p=>{pts.push({x:t=='viol'?p[1]:p[2],y:bk.length-1-r+(Math.random()-.5)*.6});cols.push(mix(p[0]))}));
+  chart('#c2',{type:'scatter',data:{datasets:[{data:pts,pointBackgroundColor:cols,pointRadius:2.5}]},options:{plugins:{legend:{display:false},tooltip:{enabled:false}},scales:{y:{min:-.6,max:bk.length-.4,ticks:{stepSize:1,callback:v=>bk[bk.length-1-v]||''},grid:{display:false}},x:{title:{display:true,text:'SHAP value'}}}}})}
+ if(tab=='ru'){m.innerHTML=`<div class="grid"><div class="card"><h2>Violation index per solver iteration</h2><p class="note">SLSQP, log scale (0 is shown as 1e-6).</p><div class="cv"><canvas id="c1"></canvas></div></div><div class="card"><h2>Cost by control set</h2><div class="cv"><canvas id="c2"></canvas></div></div></div>
+  <div class="card sc" style="margin-top:16px"><table><tr><th>Set</th><th>Dims</th><th>Cost $/h</th><th>Violations</th><th>Power flows</th><th>Time s</th><th>Controls optimised</th></tr>${s.runs.map(r=>`<tr><td><span class="sw" style="background:${COL[r.kind]}"></span>${r.label}</td><td>${r.dims}</td><td>${f(r.cost,2)}</td><td class="${r.vio?'bad':''}">${r.vio}</td><td>${r.evals}</td><td>${r.sec}</td><td style="text-align:left;white-space:normal">${r.dims==s.names.length?'all':r.vars.join(', ')}</td></tr>`).join('')}</table>${s.ref?`<p class="note" style="margin-top:8px">Reference: pandapower interior-point OPF (continuous, voltage limits only) = ${f(s.ref,2)} $/h.</p>`:''}</div>`;
+  chart('#c1',{type:'line',data:{labels:Array.from({length:Math.max(...s.runs.map(r=>r.trace.length))},(_,i)=>i),datasets:s.runs.filter(r=>r.kind!='sens').map(r=>({label:r.label,data:r.trace.map(v=>Math.max(v,1e-6)),borderColor:COL[r.kind],borderDash:r.kind=='random'?[4,3]:[],pointRadius:0,borderWidth:r.kind=='all'?2.5:1.3}))},options:{scales:{y:{type:'logarithmic'},x:{title:{display:true,text:'Iteration'}}},plugins:{legend:{labels:{boxWidth:10,font:{size:10}}}}}});costChart(s)}
+ if(tab=='cm'){const o=s.names.map((n,i)=>i).sort((a,b)=>s.imp.comb[b]-s.imp.comb[a]).slice(0,14),ks=[...new Set(s.runs.filter(r=>r.kind=='shap').map(r=>r.k))],g=(kd,k)=>s.runs.find(r=>r.kind==kd&&r.k==k);
+  m.innerHTML=`<div class="grid"><div class="card"><h2>SHAP vs finite-difference sensitivity</h2><p class="note">Share of total importance for the 14 top SHAP controls. Spearman rank correlation of the two rankings: <b>${s.spearman}</b>.</p><div class="cv" style="height:420px"><canvas id="c1"></canvas></div></div>
+  <div class="card sc"><h2>Same budget, different selection</h2><p class="note">Cost $/h and remaining violations when only k controls are optimised.</p><table><tr><th>k</th><th>SHAP</th><th>Sensitivity</th><th>Random</th></tr>${ks.map(k=>`<tr><td>${k}</td>${['shap','sens','random'].map(kd=>{const r=g(kd,k);return `<td class="${r.vio?'bad':''}">${f(r.cost,1)} · ${r.vio} viol</td>`}).join('')}</tr>`).join('')}</table></div></div>`;
+  chart('#c1',{type:'bar',data:{labels:o.map(i=>s.names[i]),datasets:[{label:'SHAP (combined)',data:o.map(i=>s.imp.comb[i]),backgroundColor:COL.shap},{label:'Sensitivity',data:o.map(i=>s.sens[i]),backgroundColor:COL.sens}]},options:{indexAxis:'y',scales:{x:{title:{display:true,text:'% share'}}}}})}
+ if(tab=='me'){m.innerHTML=`<div class="card" style="max-width:76ch"><h2>How the selection works</h2><p>Case: ${D.meta.case}, 24 controls: 5 generator P, 6 generator voltages, 4 transformer taps, 9 shunt VAR banks. Everything is generated by <code>opf_study.py</code>.</p>
+ <p><b>1. Sampling.</b> ${D.meta.samples} Sobol points spread over the full range of all controls; each is evaluated with an AC power flow (violation index and generation cost).</p>
+ <p><b>2. Surrogate + SHAP.</b> A gradient-boosting model learns each outcome from the controls; TreeSHAP splits every prediction into per-control contributions (Shapley values). Mean |SHAP| is the control's importance. The combined score averages the violation and cost shares.</p>
+ <p><b>3. OPF with a reduced set.</b> The OPF (minimise cost subject to voltage 0.95–1.10 pu, line ratings, generator Q and slack P limits) is solved by SLSQP with only the top-k controls free. Comparators: sensitivity top-k, random-k and all controls.</p>
+ <p class="note">SHAP explains the surrogate, not the OPF directly, so check R² (SHAP tab). Importance is global over the sampled box and does not depend on the starting point, unlike local sensitivities. Taps are treated as continuous. Results will not match the paper numerically.</p></div>`}}
+if(!D){$('#main').innerHTML='<div class="card"><h2>No data yet</h2><p>Run <code>python opf_study.py</code>; it writes dashboard.html with results embedded.</p></div>'}
+else{$('#sub').textContent=`${D.meta.case}. SHAP values on a power-flow surrogate rank the controls; the OPF is then solved with only the top-ranked ones.`;render()}
+</script></body></html>
