@@ -85,7 +85,3 @@ Solving Optimal Power Flow Using Sensitivity Analysis in Particle Swarm Algorith
 ## License
 
 Released under the MIT License.
-
-## Author
-
-Mohamed Abuella - [GitHub](https://github.com/MohamedAbuella)
