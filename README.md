@@ -2,13 +2,6 @@
 
 [![Live Dashboard Preview](https://img.shields.io/badge/📊_Explore_Interactive_Dashboard-Click_Here-blue?style=for-the-badge)](https://MohamedAbuella.github.io/opf-shap-control-selection/)
 
-Interactive dashboard and Python code that use Shapley values (SHAP) to select the most effective control variables for Optimal Power Flow (OPF). This is a SHAP-based variant of the workflow in the preprint
-**"Selection of Most Effective Control Variables for Solving Optimal Power Flow Using Sensitivity Analysis in Particle Swarm Algorithm"**
-(M. Abuella and C. J. Hatziadoniu, [arXiv:1601.04150](https://arxiv.org/abs/1601.04150)).
-
-
-## The idea
-
 An OPF has many control variables (generator powers and voltages, transformer taps, shunt VAR banks), and optimising all of them is costly. The preprint ranks the controls by a voltage sensitivity analysis and lets PSO search only the top-ranked ones. This repository replaces the ranking step with **SHAP**: a surrogate model learns how the controls drive the violations and the generation cost, and Shapley values attribute each outcome to individual controls. The top-ranked controls are then given to a standard OPF solver (SLSQP), and the result is compared with a sensitivity-ranked set, a random set and the full control set.
 
 ## What is in this repository
