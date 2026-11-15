@@ -6,9 +6,6 @@ Interactive dashboard and Python code that use Shapley values (SHAP) to select t
 **"Selection of Most Effective Control Variables for Solving Optimal Power Flow Using Sensitivity Analysis in Particle Swarm Algorithm"**
 (M. Abuella and C. J. Hatziadoniu, [arXiv:1601.04150](https://arxiv.org/abs/1601.04150)).
 
-**Repository:** https://github.com/MohamedAbuella/opf-shap-control-selection
-
-**Original version (Sensitivity + PSO):** https://github.com/MohamedAbuella/opf-control-variable-selection
 
 ## The idea
 
