@@ -1,7 +1,9 @@
 """SHAP-based selection of the most effective OPF control variables (IEEE 30-bus, pandapower).
 Run:  pip install pandapower numpy scipy scikit-learn shap  &&  python opf_study.py
 Pipeline per load level: Sobol-sample the 24 controls -> AC power flow -> gradient-boosting surrogate
--> SHAP importance -> solve the OPF (SLSQP) with only the top-k controls vs random-k, sensitivity-k, all.
+-> SHAP importance -> solve the OPF (SLSQP) with only the top-k controls vs sensitivity, cost-augmented
+sensitivity, random-k and all controls.  Experiment 1: free selection among all 24 controls.
+Experiment 2: the 5 generator powers are always free for every method; methods compete on voltage/reactive controls only.
 Writes results.json and dashboard.html (data embedded; just open the HTML)."""
 import json, time, pathlib
 import numpy as np, pandapower as pp, pandapower.networks as pn, shap, warnings
@@ -14,7 +16,8 @@ warnings.filterwarnings("ignore")
 
 SCALES = [1.0, 1.2, 1.4]      # load multipliers (1.0 = 283.4 MW)
 NS, MAXIT = 512, 40            # SHAP training samples / SLSQP iterations
-KS = [4, 8, 12]               # number of top-ranked controls tested
+KS = [4, 8, 12]               # experiment 1: number of top-ranked controls tested
+KS2 = [2, 4, 8]               # experiment 2: voltage/reactive controls added to the 5 generator powers
 SHUNT_BUSES = [10, 12, 15, 17, 20, 21, 23, 24, 29]   # 1-based, as in the paper
 TAP_TRAFOS = [0, 1, 4, 6]     # 6-9, 6-10, 4-12, 28-27
 RAT = {(1,2):130,(1,3):130,(2,4):65,(3,4):130,(2,5):130,(2,6):65,(4,6):90,(5,7):70,(6,7):130,(6,8):32,
@@ -94,14 +97,16 @@ def sensitivity(net, x0):
     low = np.argsort(vm0)[:6]
     viol = np.where((vm0 < .95) | (vm0 > 1.1))[0]
     tg = viol if len(viol) else low
-    M = np.zeros((len(tg), len(x0)))
+    M = np.zeros((len(tg), len(x0))); cs = np.zeros(len(x0))   # cs: |d cost / d u| scaled to the full range
     for j, c in enumerate(net._C):
         x = x0.copy(); step = 0.02 * (c[4] - c[3]); x[j] = min(x[j] + step, c[4]) if x[j] + step <= c[4] else x[j] - step
         d = x[j] - x0[j]
         _, r = evaluate(net, x)
-        if r["vm"] is not None and d != 0: M[:, j] = (r["vm"][net._lb][tg] - vm0[tg]) / d * (c[4] - c[3])
+        if r["vm"] is not None and d != 0:
+            M[:, j] = (r["vm"][net._lb][tg] - vm0[tg]) / d * (c[4] - c[3])
+            cs[j] = abs(r["cost"] - b["cost"]) / abs(d) * (c[4] - c[3])
     evaluate(net, x0)
-    return [int(net._lb[t]) + 1 for t in tg], M, b
+    return [int(net._lb[t]) + 1 for t in tg], M, b, cs
 
 
 def shap_analysis(net, X, Y, names):
@@ -155,18 +160,26 @@ def main():
         rows = [(x, b) for x in lo + qmc.Sobol(n, seed=1).random(NS) * (hi - lo) for b in [evaluate(net, x)[1]] if b["vm"] is not None]
         X = np.array([r[0] for r in rows]); Y = np.array([[r[1]["vidx"], r[1]["cost"]] for r in rows])
         sh, comb = shap_analysis(net, X, Y, names)
-        _, M, b0 = sensitivity(net, x0); sens = np.abs(M).sum(0)
-        rs, rn = np.argsort(-comb), np.argsort(-sens); rng = np.random.default_rng(7); runs = []; vms = {}
+        _, M, b0, cs = sensitivity(net, x0); sens = np.abs(M).sum(0); sensc = sens / sens.sum() + cs / cs.sum()
+        rs, rn, rc = np.argsort(-comb), np.argsort(-sens), np.argsort(-sensc)
+        rng = np.random.default_rng(7); runs = []; vms = {}
+        Pi = [j for j in range(n) if C[j][1] == "P"]; Vi = [j for j in range(n) if C[j][1] != "P"]
         print(f"load x{sc}: {len(X)} samples, R2={sh['r2']}, SHAP top5={[names[j] for j in rs[:5]]}", flush=True)
-        for k in KS:
-            for kind, idx, lab in (("shap", rs[:k], "SHAP"), ("sens", rn[:k], "Sensitivity"), ("random", rng.choice(n, k, replace=False), "Random")):
-                r, vm = solve(net, x0, idx, f"{lab} top-{k}" if kind != "random" else f"Random-{k}", kind, k); runs.append(r); vms[r["label"]] = vm
-                print("  ", r["label"], r["cost"], "viol", r["vio"], f"{r['sec']}s", flush=True)
-        r, vm = solve(net, x0, np.arange(n), "All controls", "all", n); runs.append(r); vms[r["label"]] = vm
+        def go(idx, lab, kind, k, exp):
+            r, vm = solve(net, x0, idx, lab, kind, k); r["exp"] = exp; runs.append(r); vms[lab] = vm
+            print("  ", f"[exp{exp}]", lab, r["cost"], "viol", r["vio"], f"{r['sec']}s", flush=True)
+        for exp, ks, pool, base in ((1, KS, list(range(n)), []), (2, KS2, Vi, Pi)):
+            sfx = " (+Pg)" if exp == 2 else ""
+            for k in ks:
+                for kind, lab, order in (("shap", "SHAP", rs), ("sens", "Sensitivity", rn), ("sensc", "Sens+cost", rc)):
+                    go(base + [j for j in order if j in pool][:k], f"{lab} top-{k}{sfx}", kind, k, exp)
+                go(base + [int(j) for j in rng.choice(pool, k, replace=False)], f"Random-{k}{sfx}", "random", k, exp)
+        go(list(range(n)), "All controls", "all", n, 0)
         ok = [r for r in runs if r["vio"] == 0]; best = min(ok or runs, key=lambda r: r["cost"] if ok else r["trace"][-1])
         _, bs = evaluate(net, x0)
         out["scenarios"].append(dict(scale=sc, load_mw=round(float(net.load.p_mw.sum()), 1), start=dict(cost=round(bs["cost"], 2), vio=bs["vio"]),
             names=names, **sh, rank_shap=[names[j] for j in rs], rank_sens=[names[j] for j in rn], sens=np.round(sens / sens.sum() * 100, 2).tolist(),
+            sensc=np.round(sensc / 2 * 100, 2).tolist(), rank_sensc=[names[j] for j in rc], overlap8=len(set(rs[:8]) & set(rn[:8])),
             spearman=round(float(spearmanr(comb, sens)[0]), 3), runs=runs, ref=reference_opf(sc),
             volt=dict(buses=[int(i) + 1 for i in net._lb], start=np.round(bs["vm"][net._lb], 4).tolist(),
                       best=np.round(vms[best["label"]][net._lb], 4).tolist(), label=best["label"])))
