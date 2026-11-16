@@ -44,7 +44,7 @@ This writes `results.json` and `dashboard.html`. Rename `dashboard.html` to `ind
 
 - **Network:** IEEE 30-bus (MATPOWER case30 via pandapower), using the preprint's generator costs, limits and line MVA ratings (Tables VI-VIII).
 - **Control variables (24):** 5 generator real powers, 6 generator voltages, 4 transformer taps (6-9, 6-10, 4-12, 28-27) and 9 shunt VAR banks (0-5 MVAr). Taps are treated as continuous.
-- **SHAP ranking:** 512 Sobol samples of all controls are evaluated with an AC power flow (violation index and generation cost). A gradient-boosting surrogate is trained for each outcome and TreeSHAP gives per-control contributions. Importance is the mean |SHAP|; the combined score averages the violation and cost shares.
+- **SHAP ranking:** Sobol samples of all controls are evaluated with an AC power flow (violation index and generation cost). A gradient-boosting surrogate is trained for each outcome and TreeSHAP gives per-control contributions. Importance is the mean |SHAP|; the combined score averages the violation and cost shares.
 - **OPF solver:** SLSQP minimises generation cost subject to load-bus voltage (0.95-1.10 pu), line rating, generator Q and slack P limits, with only the selected controls free. The start point has generator voltages at 1.0 pu, which creates the violations.
 - **Compared selections:** SHAP top-k, voltage sensitivity top-k (finite differences at the start point), cost-augmented sensitivity top-k, random-k and all controls, at three load levels.
 
