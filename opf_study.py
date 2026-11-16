@@ -15,7 +15,7 @@ from sklearn.metrics import r2_score
 warnings.filterwarnings("ignore")
 
 SCALES = [1.0, 1.2, 1.4]      # load multipliers (1.0 = 283.4 MW)
-NS, MAXIT = 512, 40            # SHAP training samples / SLSQP iterations
+NS, MAXIT = 5000, 40            # SHAP training samples / SLSQP iterations
 KS = [4, 8, 12]               # experiment 1: number of top-ranked controls tested
 KS2 = [2, 4, 8]               # experiment 2: voltage/reactive controls added to the 5 generator powers
 SHUNT_BUSES = [10, 12, 15, 17, 20, 21, 23, 24, 29]   # 1-based, as in the paper
