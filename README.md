@@ -67,11 +67,12 @@ Numbers will not match the preprint. This version uses SHAP instead of sensitivi
 
 ## Citation
 
-If you use the underlying approach, please cite the preprint:
+The preprint cited below serves as the foundational idea paper upon which this work is built and extended. If you build upon this framework or dataset, please cite the original methodology:
 
 M. Abuella and C. J. Hatziadoniu, "Selection of Most Effective Control Variables for  
 Solving Optimal Power Flow Using Sensitivity Analysis in Particle Swarm Algorithm,"  
 [arXiv:1601.04150](https://arxiv.org/abs/1601.04150), 2016.
+
 
 ## License
 
